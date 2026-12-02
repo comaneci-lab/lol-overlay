@@ -89,6 +89,8 @@ STATIC_JSON_FILES = {
     "summoner_spells": ("summoner_spells.json", "summoner.json"),
     "runes": ("runesReforged.json", "runesReforged.json")
 }
+COMMUNITY_DRAGON_PERKS_DIR = os.path.join(JSON_DIR, "perks")
+COMMUNITY_DRAGON_PERKS_URL = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/perks.json"
 OBS_CREDENTIAL_TARGET = "LoLOverlay/OBS-WebSocket/127.0.0.1"
 OBS_CREDENTIAL_USERNAME = "OBS"
 DEFAULT_OBS_PORT = 4455
@@ -3163,6 +3165,37 @@ def serve_static_json(json_key):
     return serve_data_dragon_json(filename, data_dragon_filename)
 
 
+def get_perks_cache_path(version):
+    """perks.json のキャッシュパスを構築"""
+    return os.path.join(COMMUNITY_DRAGON_PERKS_DIR, f"perks-{version}.json")
+
+
+def fetch_community_dragon_perks():
+    """Community Dragon から perks.json を fetch"""
+    response = requests.get(COMMUNITY_DRAGON_PERKS_URL, timeout=(5, 30))
+    response.raise_for_status()
+    return response.json()
+
+
+def save_perks_cache(path, data):
+    """perks.json をキャッシュに保存（原子的）"""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8",
+            dir=os.path.dirname(path),
+            prefix=".perks-", suffix=".tmp", delete=False
+        ) as temp_file:
+            temporary_path = temp_file.name
+            json.dump(data, temp_file, ensure_ascii=False, indent=2)
+        os.replace(temporary_path, path)
+    except OSError as error:
+        if temporary_path and os.path.exists(temporary_path):
+            os.remove(temporary_path)
+        raise
+
+
 def serve_champion_json(champion_name):
     if not re.fullmatch(r"[A-Za-z0-9]+", champion_name):
         return jsonify({"ok": False, "error": "チャンピオン名が不正です。"}), 400
@@ -3303,6 +3336,35 @@ def summoner_spells():
 @app.route("/runes")
 def runes():
     return serve_static_json("runes")
+
+
+@app.route("/perks")
+def perks():
+    with data_dragon_cache_lock:
+        try:
+            version = get_installed_data_dragon_version()
+        except DataDragonUpdateError as error:
+            return jsonify({"ok": False, "error": str(error)}), 500
+
+        cache_path = get_perks_cache_path(version)
+
+        if not os.path.exists(cache_path):
+            try:
+                data = fetch_community_dragon_perks()
+                save_perks_cache(cache_path, data)
+            except (requests.RequestException, OSError, ValueError, TypeError) as error:
+                print(f"perks.json fetch/save failed: {error}")
+                return jsonify({
+                    "ok": False,
+                    "error": f"perks.json の取得に失敗しました: {error}"
+                }), 500
+
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return jsonify({"ok": True, "data": data})
+        except (OSError, ValueError) as error:
+            return jsonify({"ok": False, "error": str(error)}), 500
 
 
 def main():

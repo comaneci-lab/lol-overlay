@@ -21,6 +21,16 @@ body,
     grid-template-rows: 25% 1fr 44%;
     width: 100%;
     height: 100%;
+    animation: fadeIn 1s ease-in-out forwards;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
 }
 
 .post-game-matchup {

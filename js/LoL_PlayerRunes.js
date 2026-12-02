@@ -1,5 +1,6 @@
 const PLAYER_RUNES_ALLOWED_GAME_MODES = ["CLASSIC", "PRACTICETOOL", "SPECTATOR"];
 const PLAYER_RUNES_METADATA_URL = "/runes";
+const PLAYER_RUNES_SHARDS_METADATA_URL = "/perks";
 const PLAYER_RUNES_DISPLAY_DURATION = 10000;
 const PLAYER_RUNE_STAT_SHARDS = {
     5001: { name: "体力自動増加", icon: "StatModsHealthScalingIcon.png" },
@@ -24,6 +25,42 @@ const playerRunesCanvas = document.getElementById("overlay-canvas");
 let playerRunesPollTimer = null;
 let playerRunesUpdateInProgress = false;
 let playerRunesShown = false;
+let shardMetadataCache = null;
+
+/**
+ * Community Dragon から全シャード情報を取得・キャッシュ
+ */
+async function loadShardMetadata() {
+  if (shardMetadataCache !== null) {
+    return shardMetadataCache;
+  }
+  
+  try {
+    const response = await fetch(PLAYER_RUNES_SHARDS_METADATA_URL, { cache: "no-store" });
+    if (!response.ok) {
+      console.warn('Failed to load shard metadata:', response.status);
+      return null;
+    }
+    
+    const result = await response.json();
+    if (!result.ok || !Array.isArray(result.data)) {
+      console.warn('Invalid shard metadata format');
+      return null;
+    }
+    
+    // ID → シャード情報のマップを構築
+    shardMetadataCache = {};
+    for (const shard of result.data) {
+      shardMetadataCache[shard.id] = shard;
+    }
+    
+    console.log('Shard metadata loaded:', Object.keys(shardMetadataCache).length, 'shards');
+    return shardMetadataCache;
+  } catch (error) {
+    console.error('Error loading shard metadata:', error);
+    return null;
+  }
+}
 
 function createPlayerRuneImage(iconPath, name, className = "") {
     const image = document.createElement("img");
@@ -88,7 +125,7 @@ function createPlayerRuneSection(title, tree, runes, runeMetadata, keystone = nu
     return section;
 }
 
-function createPlayerRuneShardsSection(statRunes) {
+function createPlayerRuneShardsSection(statRunes, shardMap = null) {
     const section = document.createElement("section");
     section.className = "player-runes-shards";
 
@@ -96,8 +133,20 @@ function createPlayerRuneShardsSection(statRunes) {
     shardList.className = "player-runes-shard-list";
     for (const shard of statRunes) {
         const description = String(shard.rawDescription ?? "").replace(/^perk_tooltip_/, "");
-        const metadata = PLAYER_RUNE_STAT_SHARDS_BY_DESCRIPTION[description] ??
-            PLAYER_RUNE_STAT_SHARDS[Number(shard.id)];
+        
+        // 1. 動的取得した ID マップで検索（Primary）
+        let metadata = shardMap?.[shard.id];
+        
+        // 2. Fallback: rawDescription ベース
+        if (!metadata && description) {
+            metadata = PLAYER_RUNE_STAT_SHARDS_BY_DESCRIPTION[description];
+        }
+        
+        // 3. 最終Fallback: ハードコード ID マップ
+        if (!metadata) {
+            metadata = PLAYER_RUNE_STAT_SHARDS[Number(shard.id)];
+        }
+        
         const item = document.createElement("div");
         item.className = "player-runes-item";
 
@@ -118,7 +167,7 @@ function createPlayerRuneShardsSection(statRunes) {
     return section;
 }
 
-function renderPlayerRunes(activePlayer, fullRunes, runeMetadata, runeTrees) {
+function renderPlayerRunes(activePlayer, fullRunes, runeMetadata, runeTrees, shardMap = null) {
     playerRunesCanvas.replaceChildren();
 
     const card = document.createElement("div");
@@ -174,7 +223,7 @@ function renderPlayerRunes(activePlayer, fullRunes, runeMetadata, runeTrees) {
         runeMetadata
     ));
     if (Array.isArray(fullRunes.statRunes) && fullRunes.statRunes.length > 0) {
-        layout.appendChild(createPlayerRuneShardsSection(fullRunes.statRunes));
+        layout.appendChild(createPlayerRuneShardsSection(fullRunes.statRunes, shardMap));
     }
     card.appendChild(layout);
 
@@ -236,7 +285,8 @@ async function updatePlayerRunes() {
         }
 
         const { runeMetadata, runeTrees } = await loadPlayerRuneMetadata();
-        renderPlayerRunes(activePlayer, fullRunes, runeMetadata, runeTrees);
+        const shardMap = await loadShardMetadata();
+        renderPlayerRunes(activePlayer, fullRunes, runeMetadata, runeTrees, shardMap);
         playerRunesShown = true;
     } catch (error) {
         console.error("failed to update player runes overlay", error);

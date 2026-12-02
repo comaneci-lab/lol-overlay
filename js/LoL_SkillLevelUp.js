@@ -24,6 +24,7 @@ let itemPurchaseCounts = null;
 let itemPurchasePlayer = null;
 let pendingItemPurchases = new Map();
 let isUpdatingSkillLevelUp = false;
+let skillDisplayEndTime = null;
 
 function resetItemPurchases() {
     itemPurchaseCounts = null;
@@ -40,6 +41,7 @@ function resetSkillLevelUp() {
     skillLevelUpWidget.replaceChildren();
     skillLevelUpIcons.clear();
     skillLevelUpWidget.hidden = true;
+    skillDisplayEndTime = null;
     resetItemPurchases();
 }
 
@@ -54,8 +56,30 @@ function renderNotificationIcons(widget, icons, now) {
 }
 
 function renderSkillLevelUpIcons(now) {
-    renderNotificationIcons(skillLevelUpWidget, skillLevelUpIcons, now);
-    renderNotificationIcons(itemPurchaseWidget, itemPurchaseIcons, now);
+    // スキル表示の有効期限をチェック
+    for (const [id, notification] of skillLevelUpIcons) {
+        if (notification.expiresAt <= now) {
+            notification.element.remove();
+            skillLevelUpIcons.delete(id);
+            skillDisplayEndTime = now;
+        }
+    }
+
+    // スキルが消えた後でアイテムを表示
+    if (skillLevelUpIcons.size === 0 && skillDisplayEndTime !== null) {
+        for (const [id, notification] of itemPurchaseIcons) {
+            if (notification.expiresAt <= now) {
+                notification.element.remove();
+                itemPurchaseIcons.delete(id);
+            }
+        }
+        itemPurchaseWidget.hidden = itemPurchaseIcons.size === 0;
+    } else if (skillLevelUpIcons.size > 0) {
+        // スキルが表示中はアイテムを非表示
+        itemPurchaseWidget.hidden = true;
+    }
+
+    skillLevelUpWidget.hidden = skillLevelUpIcons.size === 0;
 }
 
 function showNotificationIcon(widget, icons, id, src, now) {
@@ -174,6 +198,7 @@ async function updateSkillLevelUp() {
             skillLevelUpAbilities = null;
             skillLevelUpWidget.replaceChildren();
             skillLevelUpIcons.clear();
+            skillDisplayEndTime = null;
             resetItemPurchases();
         }
 

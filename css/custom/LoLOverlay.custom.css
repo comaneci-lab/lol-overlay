@@ -1,1 +1,15 @@
 /* Add personal overlay style overrides here. This file is not updated automatically. */
+
+/* ゴールドチャートの位置とサイズをカスタマイズ */
+:root {
+    --gold-chart-left: 1320px;         /* 右側に配置 */
+    --gold-chart-bottom: 0px;          /* 下端に配置（マップの高さまで） */
+    --gold-chart-width: 250px;         /* 横幅 */
+    --scoreboard-bottom: 10px;
+    --scoreboard-display-height: 150px;  /* ゴールドチャートの高さに合わせる */
+    --scoreboard-scale: 1.0;           /* スケールを標準サイズに設定 */
+}
+
+#goldChartWidget {
+    width: var(--gold-chart-width) !important;
+}

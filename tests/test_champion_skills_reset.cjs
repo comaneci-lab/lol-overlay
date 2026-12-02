@@ -48,12 +48,18 @@ function createOverlay() {
         }
         if (url === "/champions") {
             return { ok: true, data: { data: {
-                Ahri: { id: "Ahri", name: "Ahri", tags: ["Mage"] }
+                Ahri: { id: "Ahri", name: "Ahri", tags: ["Mage"] },
+                Lux: { id: "Lux", name: "Lux", tags: ["Mage"] }
             } } };
         }
         if (url === "/champion/Ahri") {
             return { ok: true, data: { data: {
                 Ahri: { name: "Ahri", spells: [] }
+            } } };
+        }
+        if (url === "/champion/Lux") {
+            return { ok: true, data: { data: {
+                Lux: { name: "Lux", spells: [] }
             } } };
         }
         throw new Error(`unexpected request: ${url}`);
@@ -99,7 +105,7 @@ function createOverlay() {
     };
 }
 
-test("manual mode can reset all champions, while live mode has no reset button", async () => {
+test("manual mode can reset all champions, while an active live board cannot", async () => {
     const { canvas, context, stored, confirmationMessages, setConfirmResult } = createOverlay();
     await new Promise(resolve => setImmediate(resolve));
 
@@ -148,31 +154,121 @@ test("manual mode can reset all champions, while live mode has no reset button",
     assert.equal(findByClass(canvas, "champion-skills-reset"), null);
 });
 
-test("live board survives two unavailable polls and resets after the third", async () => {
+test("game end preserves the lineup in editable manual mode until the next game", async () => {
     const overlay = createOverlay();
     await new Promise(resolve => setImmediate(resolve));
-    vm.runInContext('championSkillsCurrentMode = "live"', overlay.context);
-    overlay.setGameResponse({ ok: false });
-    await vm.runInContext("updateChampionSkills()", overlay.context);
-    overlay.setGameHttpOk(false);
-    await vm.runInContext("updateChampionSkills()", overlay.context);
-    assert.equal(vm.runInContext("championSkillsCurrentMode", overlay.context), "live");
-    assert.equal(vm.runInContext("championSkillsEndPollFailures", overlay.context), 2);
-    overlay.setGameHttpOk(true);
+    vm.runInContext(
+        'renderChampionSkillsBoard(createChampionSkillsManualTeams(), "live")',
+        overlay.context
+    );
+    overlay.setGameResponse({ ok: true, data: {
+        allPlayers: [],
+        events: { Events: [
+            { EventID: 1, EventName: "GameStart", EventTime: 0 },
+            { EventID: 2, EventName: "GameEnd", EventTime: 30 }
+        ] }
+    } });
     await vm.runInContext("updateChampionSkills()", overlay.context);
     assert.equal(vm.runInContext("championSkillsCurrentMode", overlay.context), "manual");
-    assert.equal(vm.runInContext("championSkillsEndPollFailures", overlay.context), 0);
+    assert.ok(findByClass(overlay.canvas, "champion-skills-reset"));
+    assert.ok(findByClass(overlay.canvas, "champion-skills-manual-edit"));
+    assert.equal(
+        JSON.parse(overlay.stored.get("lol-overlay.champion-skills.lineup")).ORDER.TOP,
+        "Ahri"
+    );
+
+    overlay.setGameResponse({ ok: false });
+    overlay.setGameHttpOk(false);
+    await vm.runInContext("updateChampionSkills()", overlay.context);
+    await vm.runInContext("updateChampionSkills()", overlay.context);
+    await vm.runInContext("updateChampionSkills()", overlay.context);
+    assert.equal(vm.runInContext("championSkillsCurrentMode", overlay.context), "manual");
+    assert.equal(
+        vm.runInContext("championSkillsAwaitingNextGameStart", overlay.context),
+        true
+    );
+
+    overlay.setGameHttpOk(true);
+    overlay.setGameResponse({ ok: true, data: {
+        allPlayers: [{ team: "ORDER", position: "TOP", championName: "Ahri" }],
+        events: { Events: [
+            { EventID: 1, EventName: "GameStart", EventTime: 0 }
+        ] }
+    } });
+    await vm.runInContext("updateChampionSkills()", overlay.context);
+    assert.equal(vm.runInContext("championSkillsCurrentMode", overlay.context), "live");
+    assert.equal(
+        vm.runInContext("championSkillsAwaitingNextGameStart", overlay.context),
+        false
+    );
 });
 
-test("empty players end the live board immediately but malformed players do not", async () => {
+test("empty or malformed player data does not end the live board", async () => {
     const overlay = createOverlay();
     await new Promise(resolve => setImmediate(resolve));
-    vm.runInContext('championSkillsCurrentMode = "live"', overlay.context);
+    vm.runInContext(
+        'renderChampionSkillsBoard(createChampionSkillsManualTeams(), "live")',
+        overlay.context
+    );
     overlay.setGameResponse({ ok: true, data: {} });
     await vm.runInContext("updateChampionSkills()", overlay.context);
     assert.equal(vm.runInContext("championSkillsCurrentMode", overlay.context), "live");
-    assert.equal(vm.runInContext("championSkillsEndPollFailures", overlay.context), 0);
     overlay.setGameResponse({ ok: true, data: { allPlayers: [] } });
     await vm.runInContext("updateChampionSkills()", overlay.context);
+    assert.equal(vm.runInContext("championSkillsCurrentMode", overlay.context), "live");
+});
+
+test("the next GameStart switches the finished live board to manual mode", async () => {
+    const overlay = createOverlay();
+    await new Promise(resolve => setImmediate(resolve));
+    vm.runInContext(
+        'renderChampionSkillsBoard(createChampionSkillsManualTeams(), "live")',
+        overlay.context
+    );
+    overlay.setGameResponse({ ok: true, data: {
+        allPlayers: [],
+        events: { Events: [{ EventID: 1, EventName: "GameStart", EventTime: 0 }] }
+    } });
+    await vm.runInContext("updateChampionSkills()", overlay.context);
+    overlay.setGameResponse({ ok: false });
+    await vm.runInContext("updateChampionSkills()", overlay.context);
+    assert.equal(vm.runInContext("championSkillsCurrentMode", overlay.context), "live");
+
+    overlay.setGameResponse({ ok: true, data: {
+        allPlayers: [],
+        events: { Events: [
+            { EventID: 1, EventName: "GameStart", EventTime: 0 }
+        ] }
+    } });
+    await vm.runInContext("updateChampionSkills()", overlay.context);
     assert.equal(vm.runInContext("championSkillsCurrentMode", overlay.context), "manual");
+});
+
+test("champion change button edits the lineup after GameEnd", async () => {
+    const overlay = createOverlay();
+    await new Promise(resolve => setImmediate(resolve));
+    vm.runInContext(
+        'renderChampionSkillsBoard(createChampionSkillsManualTeams(), "live")',
+        overlay.context
+    );
+    overlay.setGameResponse({ ok: true, data: {
+        allPlayers: [],
+        events: { Events: [
+            { EventID: 1, EventName: "GameStart", EventTime: 0 },
+            { EventID: 2, EventName: "GameEnd", EventTime: 30 }
+        ] }
+    } });
+    await vm.runInContext("updateChampionSkills()", overlay.context);
+
+    const changeButton = findByClass(overlay.canvas, "champion-skills-manual-edit");
+    assert.ok(changeButton);
+    await changeButton.listeners.click();
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(vm.runInContext("championSkillsPickerTarget", overlay.context))),
+        { team: "ORDER", role: "TOP" }
+    );
+    await vm.runInContext('setChampionSkillsManualSelection("Lux")', overlay.context);
+    assert.equal(vm.runInContext("championSkillsCurrentMode", overlay.context), "manual");
+    const lineup = JSON.parse(overlay.stored.get("lol-overlay.champion-skills.lineup"));
+    assert.equal(lineup.ORDER.TOP, "Lux");
 });

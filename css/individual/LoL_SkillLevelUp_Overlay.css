@@ -26,6 +26,9 @@ body {
     gap: 8px;
     width: 100%;
     transform: none;
+    background-color: rgba(0, 0, 0, 0.5);
+    padding: 8px;
+    border-radius: 4px;
 }
 
 .item-purchase-widget {

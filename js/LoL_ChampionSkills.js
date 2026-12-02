@@ -37,10 +37,12 @@ let championSkillsManualLineup = loadChampionSkillsManualLineup();
 let championSkillsRecentIds = loadChampionSkillsRecentIds();
 let championSkillsUpdateInProgress = false;
 let championSkillsBoardRendered = false;
-let championSkillsEndPollFailures = 0;
 let championSkillsCurrentMode = null;
 let championSkillsCurrentTeams = null;
 let championSkillsLiveSignature = null;
+let championSkillsGameStartSignature = null;
+let championSkillsAwaitingNextGameStart = false;
+let championSkillsGameEnded = false;
 let championSkillsDescriptionsVisible = false;
 let championSkillsSetupOpen = false;
 let championSkillsPickerTarget = null;
@@ -281,6 +283,21 @@ function createChampionSkillsManualTeams() {
         }
     }
     return teams;
+}
+
+function copyChampionSkillsTeamsToManualLineup(teams) {
+    championSkillsManualLineup = createEmptyChampionSkillsLineup();
+    for (const team of CHAMPION_SKILLS_TEAMS) {
+        for (const role of CHAMPION_SKILLS_ROLES) {
+            const player = teams?.[team]?.get(role);
+            championSkillsManualLineup[team][role] =
+                resolveChampionSkillsId(player?.championName);
+        }
+    }
+
+    championSkillsSetupNotice = saveChampionSkillsLineup()
+        ? ""
+        : "設定を保存できませんでした。再読み込み後に選択が消える可能性があります。";
 }
 
 function createChampionSkillsChampionOption(champion) {
@@ -591,7 +608,10 @@ async function setChampionSkillsManualSelection(championId) {
 }
 
 async function resetChampionSkillsManualLineup() {
-    if (championSkillsCurrentMode !== "manual") return;
+    if (
+        championSkillsCurrentMode !== "manual" &&
+        !(championSkillsCurrentMode === "live" && championSkillsGameEnded)
+    ) return;
 
     championSkillsManualLineup = createEmptyChampionSkillsLineup();
     championSkillsPickerTarget = null;
@@ -836,7 +856,7 @@ function renderChampionSkillsBoard(teams, mode = "live") {
     });
     toolbar.appendChild(setupToggle);
 
-    if (mode === "manual") {
+    if (mode === "manual" || (mode === "live" && championSkillsGameEnded)) {
         const resetButton = document.createElement("button");
         resetButton.className = "champion-skills-reset";
         resetButton.type = "button";
@@ -915,23 +935,46 @@ async function renderManualChampionSkillsBoard() {
     renderChampionSkillsBoard(teams, "manual");
 }
 
-async function handleChampionSkillsGameEnded() {
-    championSkillsEndPollFailures = 0;
+async function resetChampionSkillsBoardForNextGame() {
     championSkillsLiveSignature = null;
     await renderManualChampionSkillsBoard();
 }
 
+function updateChampionSkillsGameLifecycle(data) {
+    const events = data?.events?.Events;
+    if (!Array.isArray(events)) return false;
+
+    const startEvent = events.find(event => event?.EventName === "GameStart");
+    const gameEnded = events.some(event => event?.EventName === "GameEnd");
+    if (gameEnded) {
+        championSkillsAwaitingNextGameStart = true;
+        championSkillsGameEnded = true;
+    }
+    if (!startEvent || gameEnded) return false;
+
+    const startSignature = JSON.stringify([
+        startEvent.EventID ?? null,
+        startEvent.EventTime ?? null
+    ]);
+    const isNextGame = championSkillsAwaitingNextGameStart ||
+        (championSkillsGameStartSignature !== null &&
+            startSignature !== championSkillsGameStartSignature);
+    championSkillsGameStartSignature = startSignature;
+    if (isNextGame) {
+        championSkillsAwaitingNextGameStart = false;
+        championSkillsGameEnded = false;
+    }
+    return isNextGame;
+}
+
 async function handleChampionSkillsGameUnavailable() {
+    if (championSkillsCurrentMode === "live") {
+        championSkillsAwaitingNextGameStart = true;
+    }
     if (championSkillsCurrentMode !== "live") {
         if (championSkillsCurrentMode !== "manual") {
             await renderManualChampionSkillsBoard();
         }
-        return;
-    }
-
-    championSkillsEndPollFailures += 1;
-    if (championSkillsEndPollFailures >= 3) {
-        await handleChampionSkillsGameEnded();
     }
 }
 
@@ -969,11 +1012,26 @@ async function updateChampionSkills() {
         if (!Array.isArray(players)) {
             throw new Error("game data response has an invalid allPlayers field");
         }
+        const wasGameEnded = championSkillsGameEnded;
+        const nextGameStarted = updateChampionSkillsGameLifecycle(result.data);
+        if (nextGameStarted && championSkillsCurrentMode === "live") {
+            await resetChampionSkillsBoardForNextGame();
+        } else if (
+            !wasGameEnded &&
+            championSkillsGameEnded &&
+            championSkillsCurrentMode === "live"
+        ) {
+            copyChampionSkillsTeamsToManualLineup(championSkillsCurrentTeams);
+            await renderManualChampionSkillsBoard();
+            return;
+        }
+        if (championSkillsGameEnded && championSkillsCurrentMode === "manual") {
+            return;
+        }
         if (players.length === 0) {
             championSkillsCanvas.hidden = false;
-            if (championSkillsCurrentMode === "live") {
-                await handleChampionSkillsGameEnded();
-            } else if (championSkillsCurrentMode !== "manual") {
+            if (championSkillsCurrentMode !== "live" &&
+                championSkillsCurrentMode !== "manual") {
                 await renderManualChampionSkillsBoard();
             }
             return;
@@ -982,7 +1040,6 @@ async function updateChampionSkills() {
         championSkillsCanvas.hidden = !isAllowedGameMode(result.data, CHAMPION_SKILLS_ALLOWED_GAME_MODES);
         if (championSkillsCanvas.hidden) return;
 
-        championSkillsEndPollFailures = 0;
         if (championSkillsCatalog.length === 0) {
             await loadChampionSkillsIndex();
         }
