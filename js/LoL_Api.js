@@ -134,6 +134,7 @@ function setOverlayDataAvailable(available) {
         currentGameMode = "";
         latestGameData = null;
         setGameStarted(false);
+        setGameEnded(false);
     }
     if (!available && liveClientDataAvailable) {
         isGameInitialized = false;
@@ -175,10 +176,42 @@ function setOverlayDataAvailable(available) {
         ?.classList.toggle("live-client-data-unavailable", !available);
 }
 
-function setGameStarted(started) {
-    gameStarted = started;
+// URLの ?startDelay=秒 で、スプラッシュ・スコアボード・ゴールドチャートの表示を遅らせる
+function getGameStartDelayMs() {
+    const match = /[?&]startDelay=([^&#]*)/.exec(window.location?.search ?? "");
+    const seconds = match ? Number(decodeURIComponent(match[1])) : 0;
+    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+}
+
+let gameStartDelayTimer = null;
+
+function setGameEnded(ended) {
     document.getElementById("overlay-canvas")
-        ?.classList.toggle("game-start-pending", !started);
+        ?.classList.toggle("game-ended", ended);
+}
+
+function setGameStarted(started) {
+    const wasStarted = gameStarted;
+    gameStarted = started;
+    const canvas = document.getElementById("overlay-canvas");
+    canvas?.classList.toggle("game-start-pending", !started);
+
+    if (!started) {
+        if (gameStartDelayTimer !== null) {
+            clearTimeout(gameStartDelayTimer);
+            gameStartDelayTimer = null;
+        }
+        canvas?.classList.toggle("game-start-delay-pending", false);
+    } else if (!wasStarted) {
+        const delay = getGameStartDelayMs();
+        if (delay > 0) {
+            canvas?.classList.toggle("game-start-delay-pending", true);
+            gameStartDelayTimer = setTimeout(() => {
+                gameStartDelayTimer = null;
+                canvas?.classList.toggle("game-start-delay-pending", false);
+            }, delay);
+        }
+    }
 }
 
 let teamStats = {
@@ -465,6 +498,7 @@ async function fetchGameData() {
 
         currentGameMode = getGameMode(dataRoot.data);
         setGameStarted(isGameStarted(dataRoot.data));
+        setGameEnded(isGameStarted(dataRoot.data) && isGameEnded(dataRoot.data));
         window.isSpectatorMode = isSpectatorGameData(dataRoot.data);
         setOverlayDataAvailable(true);
         latestGameData = dataRoot.data;

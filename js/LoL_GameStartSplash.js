@@ -256,7 +256,10 @@ async function updateGameStartSplash() {
 
         gameStartSplashStarted = true;
         const playersByTeam = getGameStartSplashPlayersByRole(data.allPlayers);
-        showGameStartSplashRole(playersByTeam, 0);
+        window.setTimeout(
+            () => showGameStartSplashRole(playersByTeam, 0),
+            getGameStartDelayMs()
+        );
     } catch (error) {
         console.error("failed to update game-start splash overlay", error);
     } finally {
