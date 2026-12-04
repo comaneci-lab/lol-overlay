@@ -528,17 +528,35 @@ body {
 }
 
 .live-client-data-unavailable .topbar-widget,
-.live-client-data-unavailable .scoreboard-widget,
-.live-client-data-unavailable #goldChartWidget,
-.live-client-data-unavailable #goldChart,
 .live-client-data-unavailable .role-gold-diff-widget,
 .live-client-data-unavailable .active-player-cs,
 .live-client-data-unavailable .skill-item-notification-widgets,
 .game-start-pending .topbar-widget,
+.game-start-pending .topbar-widget {
+    display: none !important;
+}
+
+/* スコアボードとゴールドチャートはフェードで表示・非表示を切り替える。 */
+.scoreboard-widget,
+#goldChartWidget {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity var(--widget-fade-duration, 0.6s) ease;
+}
+
+.live-client-data-unavailable .scoreboard-widget,
+.live-client-data-unavailable #goldChartWidget,
 .game-start-pending .scoreboard-widget,
 .game-start-pending #goldChartWidget,
-.game-start-pending #goldChart {
-    display: none !important;
+.game-start-delay-pending .scoreboard-widget,
+.game-start-delay-pending #goldChartWidget,
+.game-ended .scoreboard-widget,
+.game-ended #goldChartWidget {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+        opacity var(--widget-fade-duration, 0.6s) ease,
+        visibility 0s linear var(--widget-fade-duration, 0.6s);
 }
 
 .skill-item-notification-widgets {
