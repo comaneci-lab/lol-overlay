@@ -1,0 +1,23 @@
+{
+  "name": "lol-overlay-knowledge-base-examples",
+  "version": "1.0.0",
+  "description": "Reference TypeScript implementations for LoL Overlay Knowledge Base patterns and playbooks",
+  "main": "index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "lol",
+    "league-of-legends",
+    "overlay",
+    "live-client-data",
+    "typescript"
+  ],
+  "author": "LoL Overlay Team",
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}

@@ -1,0 +1,3 @@
+[submodule "knowledge-base"]
+	path = knowledge-base
+	url = https://github.com/comaneci-lab/lol-knowledge-base
